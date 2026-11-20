@@ -69,8 +69,8 @@ class Item:
     label: str            # OUR class (config "classes"), e.g. triangle or ellipse
     drawer_id: str        # who drew it ("" if unknown)
     original: str         # where it came from, for the manifest
-    kind: str             # how to load it: "file", "array" or "bytes"
-    payload: object       # a Path, a NumPy array, or the image file's bytes
+    kind: str             # how to load it: "file", "array", "bytes" or "crop"
+    payload: object       # a Path, a NumPy array, the image file's bytes, or (Path, box, margin)
     invert: bool = False  # True for Quick, Draw! (white strokes on black)
     split: str = ""       # filled in by the splitting step
 
@@ -146,6 +146,116 @@ def collect_kaggle(cfg: dict, raw_public: Path) -> list[Item]:
                 items.append(Item(f"kaggle.{name}", shape, class_map[shape], "",
                                   str(path.relative_to(raw_public)), "file", path))
     return items
+
+
+def collect_open_images(cfg: dict, raw_public: Path) -> list[Item]:
+    """Real-photo examples from Google Open Images (downloaded by download_public.py).
+
+    Object crops: a square around one boxed object, with crop_margin of its surroundings,
+    labeled by the object's outline. Background crops: a random square from a photo with no
+    shape objects in it, labeled unknown_symbol ("a scene, but no clear shape").
+    drawer_id is the photo's id, so every crop from one photo lands in the same split.
+    """
+    settings = cfg["public_data"].get("open_images")
+    folder = raw_public / "open_images"
+    if not settings or not (folder / "boxes.csv").exists():
+        return []
+    images = folder / "images"
+    margin = settings["crop_margin"]
+    items = []
+    for row in pd.read_csv(folder / "boxes.csv").itertuples():
+        path = images / f"{row.image_id}.jpg"
+        if path.exists() and settings["class_map"].get(row.oi_class) == row.label:
+            box = (row.xmin, row.ymin, row.xmax, row.ymax)
+            items.append(Item("open_images", row.oi_class, row.label, f"oi:{row.image_id}",
+                              f"open_images:{row.image_id}", "crop", (path, box, margin)))
+    rng = random.Random(cfg["seed"])
+    backgrounds = [i for i in pd.read_csv(folder / "backgrounds.csv")["image_id"] if (images / f"{i}.jpg").exists()]
+    for image_id in backgrounds[:settings["background_unknown_crops"]]:
+        side = rng.uniform(0.4, 0.9)                      # a random square, 40-90% of the photo
+        x, y = rng.uniform(0, 1 - side), rng.uniform(0, 1 - side)
+        items.append(Item("open_images", "background", "unknown_symbol", f"oi:{image_id}",
+                          f"open_images:{image_id}", "crop", (images / f"{image_id}.jpg", (x, y, x + side, y + side), 0.0),
+                          split=background_split(image_id, cfg["prepare"]["public_val_share"])))
+    return items
+
+
+def background_split(image_id: str, val_share: float) -> str:
+    """Train or val for one background photo, decided by its id (the same answer every run).
+
+    Used both for the unknown_symbol background crops and for the busy-background folder,
+    so a photo is never a background in training AND in validation.
+    """
+    import hashlib
+    number = int(hashlib.md5(image_id.encode()).hexdigest(), 16) % 1000
+    return "val" if number < val_share * 1000 else "train"
+
+
+def save_backgrounds(cfg: dict, raw_public: Path, processed: Path, workers: int) -> int:
+    """Copy the background photos, shrunk (shorter side 320 px), into processed/backgrounds/<split>/.
+
+    datasets.py pastes training drawings onto these ("busy backgrounds", CLAUDE.md §7).
+    """
+    folder = raw_public / "open_images"
+    if not (folder / "backgrounds.csv").exists():
+        return 0
+    val_share = cfg["prepare"]["public_val_share"]
+    tasks = []
+    for image_id in pd.read_csv(folder / "backgrounds.csv")["image_id"]:
+        source = folder / "images" / f"{image_id}.jpg"
+        if source.exists():
+            target = processed / "backgrounds" / background_split(image_id, val_share) / f"{image_id}.jpg"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tasks.append((source, target))
+    with ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
+        list(tqdm(pool.map(_shrink_background, tasks, chunksize=32), total=len(tasks), desc="Backgrounds", unit="img"))
+    return len(tasks)
+
+
+def _shrink_background(task: tuple) -> None:
+    source, target = task
+    image = load_photo(source)
+    scale = 320 / min(image.size)
+    image.resize((round(image.width * scale), round(image.height * scale)), Image.LANCZOS).save(target, quality=90)
+
+
+def make_busy_val(manifest: pd.DataFrame, processed: Path, per_class: int, seed: int) -> pd.DataFrame:
+    """A fixed "cluttered validation" set: validation DRAWINGS pasted onto VALIDATION background photos.
+
+    Saved in processed/val_busy/<class>/. The model never trains on these drawings or these
+    backgrounds, so this measures how well it ignores clutter. Same seed = same pictures.
+    """
+    from symbolcnn.busy import BusyBackground, is_drawn
+    files = sorted((processed / "backgrounds" / "val").glob("*.jpg"))
+    drawn = manifest[(manifest["split"] == "val") & manifest["source"].map(is_drawn)]
+    if not files or drawn.empty:
+        return pd.DataFrame(columns=manifest.columns)
+    chosen = drawn.groupby("label").sample(n=per_class, random_state=seed, replace=False) \
+        if drawn["label"].value_counts().min() >= per_class else drawn
+    busy, rng, rows = BusyBackground(files), np.random.default_rng(seed), []
+    for row in chosen.itertuples():
+        image = np.asarray(Image.open(processed / row.file).convert("RGB"))
+        relative = Path("val_busy") / row.label / Path(row.file).name
+        (processed / relative.parent).mkdir(parents=True, exist_ok=True)
+        Image.fromarray(busy(image, rng)).save(processed / relative)
+        rows.append({"split": "val_busy", "label": row.label, "file": relative.as_posix(), "source": row.source,
+                     "source_class": row.source_class, "drawer_id": row.drawer_id, "original": row.file})
+    return pd.DataFrame(rows, columns=manifest.columns)
+
+
+def crop_box(image: Image.Image, box: tuple, margin: float) -> Image.Image:
+    """Square crop around box (fractions 0-1 of width/height), with `margin` extra on each side.
+
+    The square is centered on the box; parts outside the photo are simply left out
+    (to_model_size pads the result back to a square).
+    """
+    width, height = image.size
+    x0, y0, x1, y1 = box[0] * width, box[1] * height, box[2] * width, box[3] * height
+    side = max(x1 - x0, y1 - y0) * (1 + 2 * margin)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    left, top = max(0, cx - side / 2), max(0, cy - side / 2)
+    right, bottom = min(width, cx + side / 2), min(height, cy + side / 2)
+    return image.crop((round(left), round(top), round(right), round(bottom)))
 
 
 def collect_own(cfg: dict, raw_own: Path) -> tuple[list[Item], list[Item], list[str]]:
@@ -254,6 +364,9 @@ def process_one(task: tuple) -> str | None:
     try:
         if kind == "file":
             image = load_photo(payload)
+        elif kind == "crop":           # (photo path, box, margin): cut one object out of a photo
+            path, box, margin = payload
+            image = crop_box(load_photo(path), box, margin)
         elif kind == "array":
             pixels = 255 - payload if invert else payload    # white-on-black -> dark-on-light
             image = Image.fromarray(pixels)
@@ -289,15 +402,18 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
     # Step 1: collect
     hds = collect_hds(cfg, raw_public)
     other_public = collect_quickdraw(cfg, raw_public) + collect_hf(cfg, raw_public) + collect_kaggle(cfg, raw_public)
+    photos = collect_open_images(cfg, raw_public)    # grouped by photo, so split like drawers
     own, novel, problems = collect_own(cfg, raw_own)
     if limit:
         hds, other_public = limit_per_class(hds, limit, seed), limit_per_class(other_public, limit, seed)
+        photos = limit_per_class(photos, limit, seed)
         own, novel = limit_per_class(own, limit, seed), limit_per_class(novel, limit, seed)
 
     # Step 2: split
     public_shares = {"train": 1 - prep["public_val_share"], "val": prep["public_val_share"]}
     split_by_drawer(hds, public_shares, seed)
     split_randomly(other_public, prep["public_val_share"], seed)
+    split_by_drawer([i for i in photos if not i.split], public_shares, seed)   # backgrounds come pre-split
     split_by_drawer(own, prep["own_split_shares"], seed)
     if own and len({i.drawer_id for i in own}) < 3:
         problems.append("fewer than 3 drawers in our own photos: train/val/test can't all get a "
@@ -305,7 +421,7 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
 
     # Step 3: convert and save
     clear_output_folder(processed)
-    all_items = hds + other_public + own + novel
+    all_items = hds + other_public + photos + own + novel
     rows, tasks = [], []
     for number, item in enumerate(all_items):
         relative = Path(item.split) / item.label / f"{item.source.replace('.', '_')}_{number:06d}.png"
@@ -322,9 +438,15 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
     else:
         errors = [process_one(task) for task in tqdm(tasks, **progress)]
 
+    backgrounds = save_backgrounds(cfg, raw_public, processed, workers)
+    if backgrounds:
+        print(f"Saved {backgrounds} busy-background photos to {processed / 'backgrounds'}")
+
     # Step 4: manifest (rows whose image failed are left out)
     manifest = pd.DataFrame([row for row, error in zip(rows, errors) if error is None],
                             columns=["split", "label", "file", "source", "source_class", "drawer_id", "original"])
+    busy_val = make_busy_val(manifest, processed, prep.get("busy_val_per_class", 500), seed)
+    manifest = pd.concat([manifest, busy_val], ignore_index=True)
     manifest.to_csv(processed / MANIFEST, index=False)
     problems += [f"could not process {e}" for e in errors if e is not None]
     return manifest, problems

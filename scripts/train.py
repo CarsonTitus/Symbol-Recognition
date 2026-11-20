@@ -48,7 +48,7 @@ from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
 from symbolcnn.config import load_config
-from symbolcnn.datasets import (SymbolDataset, balanced_sampler, denormalize, eval_transform,
+from symbolcnn.datasets import (SymbolDataset, balanced_sampler, busy_background, denormalize, eval_transform,
                                 load_split, train_transform)
 from symbolcnn.models import (TinyCNN, count_parameters, create_model, freeze_backbone,
                               normalization, unfreeze_all)
@@ -215,7 +215,11 @@ def run_training(cfg: dict, device: str, processed: Path, runs_root: Path, name:
           f"{train_rows['label'].value_counts().reindex(classes, fill_value=0).to_dict()}")
     print(f"Validation images: {len(val_rows)}")
 
-    train_set = SymbolDataset(train_rows, processed, classes, train_transform(cfg, mean, std))
+    busy = busy_background(cfg, processed, "train")
+    busy_p = (cfg["data"].get("busy_background") or {}).get("p", 0.0) if busy else 0.0
+    if busy:
+        print(f"Busy backgrounds: {busy_p:.0%} of drawings pasted onto {len(busy.backgrounds)} real photos")
+    train_set = SymbolDataset(train_rows, processed, classes, train_transform(cfg, mean, std), busy, busy_p)
     val_set = SymbolDataset(val_rows, processed, classes, eval_transform(mean, std))
     workers = cfg["data"]["num_workers"]
     loader_settings = dict(num_workers=workers, pin_memory=device.startswith("cuda"),

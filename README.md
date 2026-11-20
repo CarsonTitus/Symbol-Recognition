@@ -192,6 +192,7 @@ This downloads about 320 MB into `data/raw_public/` (which git ignores) and take
 | `quickdraw/` | Google Quick, Draw! | the first 3,000 doodles of 12 shape categories (only that part of each file is downloaded) |
 | `hf_geometric_shapes/` | Hugging Face `0-ma/geometric-shapes` | synthetic images; the "text only, no shape" ones become blank-background examples of `unknown_symbol` |
 | `kaggle/` | two Kaggle datasets | needs a Kaggle API token (below); skipped without one |
+| `open_images/` | Google Open Images | about 11,000 real photos (3.4 GB): object crops (balls, phones, plants...) and busy backgrounds for the drawings |
 
 Running it again skips anything already downloaded. Use `--force` to download again, and `--sources hds quickdraw` to choose specific datasets. Which datasets and categories are used, and which of our classes each maps to, is set under `public_data:` in `configs/default.yaml`.
 
@@ -369,6 +370,18 @@ The first build downloads Gradle and the libraries (a few minutes).
 
 **Tips:** fill most of the box with the shape; hold steady for a moment. The bottom line shows every class probability and how many milliseconds the model took per frame.
 
+**Collect mode (building our own dataset).** Turn on the **Collect** switch at the top and enter a drawer ID (who drew the shape, e.g. `D01`; for real objects, who took the photo). Aim, then tap what the thing **really** is: *Triangle*, *Quad*, *Ellipse* or *Unknown*. The app saves exactly the picture inside the box, plus a `metadata.csv` row. To copy everything to the computer and add it to `data/raw_own/`:
+
+```bash
+adb pull /sdcard/Android/data/edu.cs471.symbolcnn/files/collect data/incoming/
+```
+
+```bash
+python scripts/import_collected.py data/incoming/collect
+```
+
+Photos from another phone, sorted into `triangle/`, `quadrilateral/`, `ellipse/` and `unknown_symbol/` folders, are added the same way with `--drawer-id D02 --notes iphone`. Then rebuild the data with `python scripts/prepare_data.py`.
+
 ## Settings
 
 All settings live in [`configs/`](configs/):
@@ -444,4 +457,5 @@ The written progress summary is in [`docs/progress_lesson36.md`](docs/progress_l
 - Quick, Draw! data made available by Google, Inc. under CC BY 4.0.
 - Geometric Shapes Dataset (`0-ma/geometric-shapes`), MIT license.
 - Geometric Shapes Mathematics (Kaggle, Moch. Galang Rivaldo) and Four Shapes (Kaggle, smeschke), both CC0 1.0.
+- Open Images (Google): annotations CC BY 4.0; photos by their Flickr authors, CC BY 2.0 (credits in `data/raw_public/open_images/attribution.csv`).
 - Other dataset licenses: see [`data/SOURCES.md`](data/SOURCES.md).

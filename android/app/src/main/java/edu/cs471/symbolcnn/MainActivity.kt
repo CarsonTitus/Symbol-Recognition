@@ -7,6 +7,10 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.os.Bundle
 import android.util.Size
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.Switch
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,6 +39,9 @@ import kotlin.math.roundToInt
  *   3. ask ShapeClassifier what shape it is,
  *   4. smooth the answer over the last 5 frames and show it.
  * Everything runs on the phone; no internet is needed.
+ *
+ * Collect mode (the switch at the top): four buttons save the boxed picture with its TRUE
+ * label, building our own photo dataset (see Collector.kt).
  */
 class MainActivity : ComponentActivity() {
 
@@ -44,6 +51,13 @@ class MainActivity : ComponentActivity() {
     private var classifier: ShapeClassifier? = null
     private val smoother = AnswerSmoother()
     private val worker: ExecutorService = Executors.newSingleThreadExecutor()   // model runs off the screen thread
+
+    // Collect mode
+    private lateinit var collector: Collector
+    private lateinit var drawerId: EditText
+    private lateinit var collectStatus: TextView
+    @Volatile private var lastSquare: Bitmap? = null     // the newest boxed picture
+    @Volatile private var lastAnswer: String = ""        // what the model said about it
 
     private val askForCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else answerText.text = "Camera permission needed"
@@ -55,6 +69,7 @@ class MainActivity : ComponentActivity() {
         preview = findViewById(R.id.preview)
         answerText = findViewById(R.id.answer)
         detailsText = findViewById(R.id.details)
+        setUpCollectMode()
 
         classifier = try {
             ShapeClassifier(this)
@@ -108,6 +123,8 @@ class MainActivity : ComponentActivity() {
         val upright = frame.use { rotate(it.toBitmap(), it.imageInfo.rotationDegrees) }
         val square = cropAimBox(upright) ?: return
         val result = model.classify(square)
+        lastSquare = square
+        lastAnswer = "${result.answer} ${(result.confidence * 100).roundToInt()}%"
         val shown = smoother.add(result.answer)
         runOnUiThread { show(shown, result, model) }
     }
@@ -148,6 +165,43 @@ class MainActivity : ComponentActivity() {
         }
         val unsure = if (result.unsure) "  (unsure)" else ""
         detailsText.text = "$probs\n${result.millis} ms per frame$unsure"
+    }
+
+    /** Collect mode: switch, drawer ID (remembered between uses), and the four save buttons. */
+    private fun setUpCollectMode() {
+        collector = Collector(this)
+        drawerId = findViewById(R.id.drawerId)
+        collectStatus = findViewById(R.id.collectStatus)
+        val prefs = getSharedPreferences("collect", MODE_PRIVATE)
+        drawerId.setText(prefs.getString("drawer_id", ""))
+        val collectViews = listOf<View>(findViewById(R.id.drawerLabel), drawerId,
+            findViewById(R.id.collectButtons), collectStatus)
+        val spacer = findViewById<View>(R.id.spacer)
+        findViewById<Switch>(R.id.collectSwitch).setOnCheckedChangeListener { _, on ->
+            collectViews.forEach { it.visibility = if (on) View.VISIBLE else View.GONE }
+            spacer.visibility = if (on) View.GONE else View.VISIBLE
+            if (on) collectStatus.text = "Tap what the shape REALLY is. Saved to: ${collector.folder}"
+        }
+        val buttons = mapOf(R.id.saveTriangle to "triangle", R.id.saveQuadrilateral to "quadrilateral",
+            R.id.saveEllipse to "ellipse", R.id.saveUnknown to "unknown_symbol")
+        for ((id, label) in buttons) {
+            findViewById<Button>(id).setOnClickListener {
+                val drawer = drawerId.text.toString().trim()
+                val square = lastSquare
+                when {
+                    drawer.isEmpty() -> collectStatus.text = "Enter a drawer ID first (who drew it, e.g. D01)"
+                    square == null -> collectStatus.text = "No picture yet"
+                    else -> {
+                        prefs.edit().putString("drawer_id", drawer).apply()
+                        val answer = lastAnswer
+                        worker.execute {   // saving a JPEG takes a moment; keep the screen smooth
+                            val count = collector.save(square, label, drawer, answer)
+                            runOnUiThread { collectStatus.text = "Saved $label #$count (drawer $drawer; app said $answer)" }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
