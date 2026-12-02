@@ -6,6 +6,7 @@ What this does:
     2. Runs it on one split of data/processed, with NO random changes to the images:
            test               our own photos (the honest final score)
            val                validation images (use this until we have our own photos)
+           val_busy           validation drawings pasted onto real photos (how well it ignores clutter)
            test_novel_shapes  shapes never seen in training (should be called unknown_symbol)
     3. Scores the answers two ways:
            "no threshold"   = the model's top answer, always
@@ -54,7 +55,7 @@ from symbolcnn.reward import (apply_confidence_threshold, average_reward, max_po
 from symbolcnn.utils import pick_device
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SPLITS = ["test", "val", "test_novel_shapes"]
+SPLITS = ["test", "val", "val_busy", "test_novel_shapes"]
 
 
 # --------------------------------------------------------------------------

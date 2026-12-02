@@ -10,6 +10,8 @@ What this does:
     train_transform()     random changes ("augmentation") for TRAINING images only,
                           so the model copes with messy real photos (CLAUDE.md §7).
     eval_transform()      no random changes; used for validation, test and predict.
+    busy_background()     the BusyBackground that pastes drawings onto real photos (busy.py),
+                          or None if it is switched off or there are no background photos.
     balanced_sampler()    picks rarer classes more often so each class is seen
                           about equally (public data has twice as many quadrilaterals as triangles).
 
@@ -28,6 +30,8 @@ import pandas as pd
 import torch
 from albumentations.pytorch import ToTensorV2
 from torch.utils.data import Dataset, WeightedRandomSampler
+
+from symbolcnn.busy import is_drawn
 
 
 # ----------------------------------------------------------------------------
@@ -50,12 +54,20 @@ def load_split(processed: Path, split: str, fraction: float = 1.0, seed: int = 0
 # The Dataset
 # ----------------------------------------------------------------------------
 class SymbolDataset(Dataset):
-    """Loads processed images listed in a manifest table."""
+    """Loads processed images listed in a manifest table.
 
-    def __init__(self, rows: pd.DataFrame, processed: Path, classes: list[str], transform):
+    busy / busy_p (training only): with probability busy_p, a DRAWING is first pasted onto
+    a real photo by `busy` (a busy.BusyBackground), so the model learns to ignore clutter.
+    """
+
+    def __init__(self, rows: pd.DataFrame, processed: Path, classes: list[str], transform,
+                 busy=None, busy_p: float = 0.0):
         self.files = [Path(processed) / f for f in rows["file"]]
-        self.labels = [classes.index(label) for label in rows["label"]]   # name -> 0, 1 or 2
+        self.labels = [classes.index(label) for label in rows["label"]]   # name -> class number
         self.transform = transform
+        self.busy, self.busy_p = busy, busy_p
+        sources = rows["source"] if "source" in rows else [""] * len(rows)
+        self.drawn = [is_drawn(s) for s in sources]
 
     def __len__(self) -> int:
         return len(self.files)
@@ -63,6 +75,9 @@ class SymbolDataset(Dataset):
     def __getitem__(self, index: int):
         # OpenCV loads colors in BGR order; convert to the usual RGB.
         image = cv2.cvtColor(cv2.imread(str(self.files[index]), cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+        if self.busy is not None and self.drawn[index] and np.random.random() < self.busy_p:
+            # np.random is seeded per loader process (train.seed_worker), so runs repeat exactly.
+            image = self.busy(image, np.random.default_rng(np.random.randint(0, 2**31)))
         return self.transform(image=image)["image"], self.labels[index]
 
 
@@ -133,3 +148,14 @@ def balanced_sampler(labels: list[int], num_classes: int, seed: int) -> Weighted
     weights = [1.0 / counts[label] for label in labels]
     generator = torch.Generator().manual_seed(seed)
     return WeightedRandomSampler(weights, num_samples=len(labels), replacement=True, generator=generator)
+
+
+def busy_background(cfg: dict, processed: Path, split: str = "train"):
+    """A busy.BusyBackground using processed/backgrounds/<split>/, or None if off or missing."""
+    from symbolcnn.busy import BusyBackground
+    settings = cfg["data"].get("busy_background") or {}
+    files = sorted((Path(processed) / "backgrounds" / split).glob("*.jpg"))
+    if not settings.get("p") or not files:
+        return None
+    return BusyBackground(files, card_p=settings["card_p"], scale=tuple(settings["scale"]),
+                          stray_marks_p=settings["stray_marks_p"])

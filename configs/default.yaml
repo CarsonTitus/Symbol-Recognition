@@ -57,6 +57,7 @@ prepare:
   # Public data is never used for testing (test = our own photos only).
   public_val_share: 0.15      # 85% train / 15% validation
   workers: 8                  # parallel processes for resizing images (tower: up to ~40)
+  busy_val_per_class: 500     # cluttered validation set (val_busy): drawings per class on real photos
 
 # Public datasets (CLAUDE.md §5a). scripts/download_public.py downloads them into
 # paths.raw_public; scripts/prepare_data.py uses each class_map to sort their
@@ -132,6 +133,126 @@ public_data:
         circle: ellipse
         star: unknown_symbol
 
+  open_images:                # Google Open Images (validation + test subsets): REAL PHOTOS, not drawings.
+    # Licenses: annotations CC BY 4.0 (Google); images are listed as CC BY 2.0, each with its
+    # Flickr author. Google does not verify image licenses, so only images whose listed license
+    # is CC BY 2.0 are kept, and every image's author and link are saved in attribution.csv.
+    # Two uses (added 2026-11-20, to make the model cope with clutter and real objects):
+    #   1. OBJECT CROPS: a square cut around one boxed object, with some of its surroundings,
+    #      labeled by the object's outline (a ball is an ellipse, a book a quadrilateral).
+    #   2. BACKGROUNDS: whole photos with none of the shape objects below. Drawings are pasted
+    #      onto them during training ("busy backgrounds", data.busy_background), and some
+    #      crops of them become unknown_symbol examples ("a scene, but no clear shape").
+    annotations_base: https://storage.googleapis.com/openimages
+    image_url: https://open-images-dataset.s3.amazonaws.com/{subset}/{image_id}.jpg
+    subsets: [validation, test]
+    min_box_side: 0.15          # the object must be at least 15% of the photo's width and height
+    per_class_cap: 400          # at most this many boxes per Open Images class
+    crop_margin: 0.15           # extra space around the box on each side (keeps some clutter in view)
+    backgrounds: 4000           # whole photos to download as backgrounds
+    background_unknown_crops: 1500   # of those, how many also become unknown_symbol examples
+    download_workers: 32
+    # Open Images class name -> our class. Only clean, mostly-flat outlines are used.
+    # Checked by eye on sample crops (2026-11-20) and LEFT OUT because the outline is often not
+    # the label: clocks and wall clocks (many square or digital), bagels (pretzels, bundt cakes),
+    # saucers (the cup is the main thing), books (shelves, people holding them), windows and
+    # doors (car windows/doors, whole building fronts), billboards (round signs). Downloaded anyway.
+    # Left out on purpose: laptops (open = two rectangles), bowls (from the side), stop signs
+    # (octagons), traffic signs (mixed shapes), and triangles (Open Images has no reliable
+    # triangle-shaped object class; real triangles must come from our own photos).
+    class_map:
+      Ball: ellipse
+      Football: ellipse
+      Volleyball (Ball): ellipse
+      Golf ball: ellipse
+      Tennis ball: ellipse
+      Cricket ball: ellipse
+      Rugby ball: ellipse
+      Plate: ellipse
+      Wheel: ellipse
+      Coin: ellipse
+      Doughnut: ellipse
+      Picture frame: quadrilateral
+      Whiteboard: quadrilateral
+      Television: quadrilateral
+      Tablet computer: quadrilateral
+      Mobile phone: quadrilateral
+      Computer monitor: quadrilateral
+      Envelope: quadrilateral
+      Poster: quadrilateral
+      Houseplant: unknown_symbol
+      Flower: unknown_symbol
+      Tree: unknown_symbol
+      Human hand: unknown_symbol
+      Person: unknown_symbol
+      Dog: unknown_symbol
+      Cat: unknown_symbol
+      Chair: unknown_symbol
+      Footwear: unknown_symbol
+      Bottle: unknown_symbol
+      Car: unknown_symbol
+  gtsrb:                      # German Traffic Sign Recognition Benchmark (GTSRB): REAL PHOTOS of signs.
+    # Added 2026-12-02: the first real-world TRIANGLES (warning and yield signs), plus round
+    # signs (ellipse) and the diamond "priority road" sign (quadrilateral).
+    # Terms: the authors' page asks users to cite Stallkamp et al., IJCNN 2011 (data/SOURCES.md);
+    # it names no formal license. Downloaded from the Hugging Face copy bazyl/GTSRB, because the
+    # authors' download server refused connections on 2026-12-02.
+    # Each physical sign was filmed as a "track" of ~30 nearly identical video frames, so:
+    #   - only frames_per_track frames are kept per track (the largest, i.e. the closest ones),
+    #   - every frame of a track goes into the same split (like one person's drawings).
+    hf_dataset: bazyl/GTSRB
+    parquet_file: data/train-00000-of-00001-dc762c064c221993.parquet
+    min_side: 40              # skip tiny images (some are 15x15 pixels)
+    frames_per_track: 3
+    per_class_cap: 1500       # most images per OUR class
+    class_map:                # GTSRB class number -> our class. Not listed = not used.
+      # Round signs -> ellipse
+      0: ellipse              # speed limit 20
+      1: ellipse              # speed limit 30
+      2: ellipse              # speed limit 50
+      3: ellipse              # speed limit 60
+      4: ellipse              # speed limit 70
+      5: ellipse              # speed limit 80
+      6: ellipse              # end of speed limit 80
+      7: ellipse              # speed limit 100
+      8: ellipse              # speed limit 120
+      9: ellipse              # no passing
+      10: ellipse             # no passing for trucks
+      15: ellipse             # no vehicles
+      16: ellipse             # no trucks
+      17: ellipse             # no entry
+      32: ellipse             # end of all limits
+      33: ellipse             # turn right ahead (blue circle)
+      34: ellipse             # turn left ahead
+      35: ellipse             # ahead only
+      36: ellipse             # straight or right
+      37: ellipse             # straight or left
+      38: ellipse             # keep right
+      39: ellipse             # keep left
+      40: ellipse             # roundabout
+      41: ellipse             # end of no passing
+      42: ellipse             # end of no passing for trucks
+      # Triangle signs -> triangle
+      11: triangle            # right of way at next crossing
+      13: triangle            # yield (upside-down triangle)
+      18: triangle            # general caution
+      19: triangle            # curve left
+      20: triangle            # curve right
+      21: triangle            # double curve
+      22: triangle            # bumpy road
+      23: triangle            # slippery road
+      24: triangle            # road narrows
+      25: triangle            # road work
+      26: triangle            # traffic signals
+      27: triangle            # pedestrians
+      28: triangle            # children crossing
+      29: triangle            # bicycles crossing
+      30: triangle            # ice / snow
+      31: triangle            # wild animals
+      # Diamond -> quadrilateral
+      12: quadrilateral       # priority road (yellow diamond)
+      # Left out: 14 stop (octagon; outline is close to an ellipse, like octagons elsewhere)
+
 model:
   name: mobilenetv3_large_100 # timm model name (phone-sized CNN, ~5.5M parameters)
   pretrained: true            # start from ImageNet weights (downloaded from Hugging Face)
@@ -140,6 +261,14 @@ data:
   fraction: 1.0               # share of training data to use (learning-curve runs use 0.1/0.25/0.5/1.0)
   num_workers: 8              # parallel image-loading processes; tower: 8-16, laptop: 2-4
   weighted_sampler: true      # sample rarer classes more often so classes are balanced
+  # Busy backgrounds (src/symbolcnn/busy.py, added 2026-11-20): paste training DRAWINGS onto
+  # real photos (data/processed/backgrounds/train, from Open Images) so the model learns to
+  # ignore clutter, hands and card edges. Off if p is 0 or there are no background photos.
+  busy_background:
+    p: 0.6                    # share of drawings that get a busy background
+    card_p: 0.7               # of those, share drawn on a light "notecard" first
+    scale: [0.45, 0.95]       # drawing size as a share of the frame
+    stray_marks_p: 0.2        # share with a few short stray pen marks on the card
 
 train:
   batch_size: 64              # lower to 32 if the GPU runs out of memory

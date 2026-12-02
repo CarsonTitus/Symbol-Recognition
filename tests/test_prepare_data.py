@@ -182,3 +182,36 @@ def test_refuses_to_delete_a_folder_it_did_not_make(tmp_path):
     with pytest.raises(RuntimeError):
         prepare_data.clear_output_folder(tmp_path / "processed")
     assert (tmp_path / "processed" / "important.txt").exists()
+
+
+# ---------------------------------------------------------------- GTSRB traffic signs
+def test_collect_gtsrb_keeps_few_frames_per_track_and_skips_unmapped_signs(tmp_path):
+    """Two tracks of 5 frames (yield = triangle, no entry = ellipse), one stop sign (not used)
+    and one tiny frame: keep the largest frames_per_track of each track, grouped by track."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    def png(side):
+        buffer = io.BytesIO()
+        Image.new("RGB", (side, side), (200, 0, 0)).save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    rows = [(13, f"Train/13/00013_00000_{f:05d}.png", 40 + f) for f in range(5)]     # yield
+    rows += [(17, f"Train/17/00017_00003_{f:05d}.png", 50 + f) for f in range(5)]    # no entry
+    rows += [(14, "Train/14/00014_00000_00000.png", 60),                             # stop: left out
+             (13, "Train/13/00013_00009_00000.png", 20)]                             # too small
+    folder = tmp_path / "gtsrb"
+    folder.mkdir()
+    pd.DataFrame({"Width": [s for _, _, s in rows], "Height": [s for _, _, s in rows],
+                  "ClassId": [c for c, _, _ in rows], "Path": [p for _, p, _ in rows]}).to_csv(folder / "Train.csv", index=False)
+    pq.write_table(pa.table({"Path": [{"bytes": png(s), "path": None} for _, _, s in rows],
+                             "ClassId": [c for c, _, _ in rows]}), folder / "train.parquet")
+    cfg = {"seed": 0, "public_data": {"gtsrb": {"min_side": 40, "frames_per_track": 2, "per_class_cap": 100,
+                                                "class_map": {13: "triangle", 17: "ellipse"}}}}
+
+    items = prepare_data.collect_gtsrb(cfg, tmp_path)
+    assert sorted((i.label, i.drawer_id) for i in items) == [
+        ("ellipse", "gtsrb:00017_00003"), ("ellipse", "gtsrb:00017_00003"),
+        ("triangle", "gtsrb:00013_00000"), ("triangle", "gtsrb:00013_00000")]
+    assert {i.original.split("_")[-1] for i in items} == {"00003.png", "00004.png"}   # the 2 largest frames
+    assert all(i.kind == "bytes" and i.payload[:4] == b"\x89PNG" for i in items)

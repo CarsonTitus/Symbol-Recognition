@@ -154,6 +154,7 @@ Check each license before use and record it in `data/SOURCES.md`.
 | **Quick, Draw!** (Google) | Hugging Face `google/quickdraw`, or `https://storage.googleapis.com/quickdraw_dataset/full/numpy_bitmap/<category>.npy` | 50M doodles in 345 categories, as 28×28 bitmaps | `triangle` ← `triangle`. `unknown_symbol` ← e.g. `circle`, `square`, `hexagon`, `octagon`, `star`, `zigzag`, `line`, `lightning`, `diamond`, `arrow`, `smiley face`, `squiggle` | **Very small images (28×28).** Strokes are **white on black**: invert them to dark-on-light. Download only the categories needed (each file can be 100+ MB). **Leave out triangle-like categories** (e.g. `mountain`, `tent`, `pizza` slices) from `unknown_symbol`, or the labels will conflict. Cap each category at a few thousand samples. |
 | **Geometric Shapes Mathematics** | Kaggle `reevald/geometric-shapes-mathematics` | 20k hand-drawn shapes, 8 classes incl. triangle | `triangle` ← triangle; `unknown_symbol` ← others | Kite and trapezoid can look triangle-ish. Inspect samples. |
 | **Four Shapes** | Kaggle "four-shapes" | 16k camera-captured 200×200 images: square, star, circle, triangle | `triangle` ← triangle; `unknown_symbol` ← others | Real camera photos, so closest to the phone's view. |
+| **Open Images** (Google) | storage.googleapis.com/openimages | Real photos with object boxes; annotations CC BY 4.0, images listed CC BY 2.0 | Object crops (balls/plates/wheels → `ellipse`; phones/TVs/frames/posters → `quadrilateral`; plants/hands/people → `unknown_symbol`) and **busy backgrounds** behind the drawings | Image licenses are only *listed*; keep `attribution.csv`. Clocks, books, windows, doors, billboards left out (outline often not the label) |
 | **Geometric Shapes (text background)** | Hugging Face `0-ma/geometric-shapes` | Synthetic shapes; label "1" = text on a colored background, no shape | `unknown_symbol` ← label 1 (blank background) | Synthetic; a minority of `unknown_symbol`. |
 
 Kaggle downloads need a free Kaggle account and an API token: Kaggle → Settings → API → Create New Token, which gives `kaggle.json`. Put it in `%USERPROFILE%\.kaggle\kaggle.json`. **Never commit it.**
@@ -250,6 +251,7 @@ Use two stages (training phases).
 - coarse dropout (random blocked patches = partial cover)
 - downscale-then-upscale (simulates distance)
 - random line thickness: light erosion/dilation, i.e. thinning or thickening strokes
+- **busy backgrounds** (`src/symbolcnn/busy.py`, added 2026-11-20): paste 60% of the drawings onto real photos, often on a light "notecard" with its edges in view, smaller than the frame, sometimes with stray marks. A fixed cluttered check set, `val_busy`, measures how well the model ignores clutter
 
 **Do not** use horizontal-flip-only tricks that change meaning for future asymmetric symbols. Flips are fine for triangles but should be a config option.
 

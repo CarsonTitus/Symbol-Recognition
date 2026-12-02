@@ -25,6 +25,10 @@ data/
     test_novel_shapes/unknown_symbol/              shapes never used in training
 ```
 
+## Adding photos the quick way
+
+The phone app's **Collect** mode saves labeled photos with their metadata, and `scripts/import_collected.py` copies them (or any folder sorted into class folders) into `raw_own/` and `metadata.csv`. See "Collect mode" in the main README.
+
 ## `raw_own/metadata.csv` columns
 
 Start from the template: copy `data/metadata_template.csv` to `data/raw_own/metadata.csv`, delete the three EXAMPLE rows, and add one row per photo. It opens in Excel, Google Sheets or LibreOffice Calc; save it as CSV.

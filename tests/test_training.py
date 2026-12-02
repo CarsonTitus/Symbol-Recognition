@@ -135,3 +135,18 @@ def test_overrides_are_saved_in_the_run_config(processed, tmp_path):
     assert run_dir.name.endswith("_test_tinycnn_frac50_seed3")
     saved = yaml.safe_load((run_dir / "config.yaml").read_text())
     assert saved["data"]["fraction"] == 0.5 and saved["seed"] == 3
+
+
+def test_busy_background_pastes_ink_onto_a_photo(tmp_path):
+    from symbolcnn.busy import BusyBackground, ink_alpha, is_drawn
+    # A white "drawing" with one black square, and a solid green "photo" as the only background.
+    drawing = np.full((224, 224, 3), 255, dtype=np.uint8)
+    drawing[80:140, 80:140] = 0
+    Image.new("RGB", (400, 300), (0, 160, 0)).save(tmp_path / "bg.jpg")
+    assert ink_alpha(drawing)[100, 100] == 1.0 and ink_alpha(drawing)[5, 5] == 0.0
+    busy = BusyBackground([tmp_path / "bg.jpg"], card_p=0.0, stray_marks_p=0.0)
+    out = busy(drawing, np.random.default_rng(0))
+    assert out.shape == drawing.shape and out.dtype == np.uint8
+    assert (out.reshape(-1, 3) == 0).all(axis=1).any()             # the black ink is still there
+    assert not (out.reshape(-1, 3) == 255).all(axis=1).any()       # the drawing's white paper is gone
+    assert is_drawn("hds") and is_drawn("kaggle.four_shapes") and not is_drawn("open_images")
