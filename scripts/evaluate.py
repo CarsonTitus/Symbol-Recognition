@@ -81,9 +81,9 @@ def parse_args(argv=None) -> argparse.Namespace:
 # --------------------------------------------------------------------------
 def load_checkpoint(path: Path):
     """Rebuild the model saved by train.py. Returns (model, config saved with it)."""
-    # weights_only=False: the checkpoint also holds the run's config (a plain dict).
-    # Only load checkpoints we made ourselves; this setting can run code hidden in a file.
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    # weights_only=True: load only numbers, text and lists (the weights and the run's config),
+    # never code. Safe even for a checkpoint downloaded from the GitHub release.
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     cfg = checkpoint["config"]
     model = create_model(cfg, pretrained=False)   # no download: we load our own trained weights next
     model.load_state_dict(checkpoint["model_state"])

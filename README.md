@@ -87,7 +87,7 @@ The checkpoint's full results are kept in [`results/lesson36/`](results/lesson36
 
 ## Setup
 
-You need Python **3.11 or 3.12** and `git`. PyTorch is installed **separately** from `requirements.txt` because the right build depends on whether the computer has an NVIDIA GPU. Data and trained models are **not** in git: the scripts below download and build them.
+You need Python **3.11 or 3.12** and `git`. PyTorch is installed **separately** from `requirements.txt` because the right build depends on whether the computer has an NVIDIA GPU. Data and trained models are **not** in git: the scripts below download and build them, and the trained models can also be [downloaded ready-made](#use-the-trained-model-no-training-needed).
 
 ### Linux or macOS (bash)
 
@@ -200,6 +200,32 @@ python scripts/check_env.py --download-weights
 ```
 
 The commands in the rest of this README are the same in PowerShell; use `\` instead of `/` in file paths if you prefer. Without an NVIDIA GPU, add `--device cpu` to the training and evaluation commands (training is much slower on a CPU, so use `--limit-per-class` and `--data-fraction` for trial runs).
+
+## Use the trained model (no training needed)
+
+The trained models are published as a GitHub release: [**Trained models (2026-12-02)**](https://github.com/CarsonTitus/Symbol-Recognition/releases/tag/models-2026-12-02).
+
+| File | What |
+|---|---|
+| `symbolcnn_current.pt` | the current model (results above) |
+| `symbolcnn_lesson36.pt` | the model submitted for the Lesson 36 checkpoint |
+| `symbolcnn_current.tflite` + `labels.txt` + `model_info.json` | the current model for the phone app |
+
+After the setup above, download the current model into a run folder and classify a photo:
+
+```bash
+mkdir -p runs/downloaded_current
+```
+
+```bash
+curl -L -o runs/downloaded_current/best.pt https://github.com/CarsonTitus/Symbol-Recognition/releases/download/models-2026-12-02/symbolcnn_current.pt
+```
+
+```bash
+python scripts/predict.py --run runs/downloaded_current --image path/to/photo.jpg --device cpu
+```
+
+In PowerShell, use `mkdir runs\downloaded_current` and `curl.exe` instead of `curl`. The `.pt` file holds the class names and settings too, so nothing else is needed. The same run folder works with `evaluate.py --run runs/downloaded_current` once the data is built (below). The scripts load these files in PyTorch's safe mode (`weights_only=True`), which reads only numbers and text, never code.
 
 ## Run the tests
 
@@ -485,6 +511,7 @@ The written progress summary is in [`docs/progress_lesson36.md`](docs/progress_l
 - [x] Real-world triangles from traffic signs ([`docs/traffic_signs.md`](docs/traffic_signs.md))
 - [x] Collect mode in the phone app, and `import_collected.py`
 - [x] Phone demo screenshots: YOLO vs our CNN ([`results/phone_demo/`](results/phone_demo/))
+- [x] Trained models published as a [GitHub release](https://github.com/CarsonTitus/Symbol-Recognition/releases/tag/models-2026-12-02)
 
 ### Still to do (Lesson 41 final)
 
