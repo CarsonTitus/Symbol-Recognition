@@ -112,7 +112,7 @@ def test_training_run_writes_metrics_and_checkpoints(processed, tmp_path):
         assert (run_dir / name).exists(), name
     assert any((run_dir / "tensorboard").iterdir())
 
-    checkpoint = torch.load(run_dir / "best.pt", weights_only=False)
+    checkpoint = torch.load(run_dir / "best.pt", weights_only=True)
     assert checkpoint["classes"] == CLASSES and checkpoint["model_name"] == "tiny_cnn"
     TinyCNN(4).load_state_dict(checkpoint["model_state"])   # weights load back into a fresh model
 

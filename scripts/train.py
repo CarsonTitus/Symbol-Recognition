@@ -200,7 +200,7 @@ def run_training(cfg: dict, device: str, processed: Path, runs_root: Path, name:
     model = create_model(cfg)
     init = (cfg.get("stage_b") or {}).get("init_checkpoint")
     if init:
-        model.load_state_dict(torch.load(init, map_location="cpu", weights_only=False)["model_state"])
+        model.load_state_dict(torch.load(init, map_location="cpu", weights_only=True)["model_state"])
         print(f"Started from checkpoint {init}")
     mean, std = normalization(model)
     model.to(device)

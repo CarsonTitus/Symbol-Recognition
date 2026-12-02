@@ -92,7 +92,7 @@ class PhoneModel(nn.Module):
 
 def load_model(path: Path):
     """Rebuild the trained model from best.pt (same as evaluate.load_checkpoint)."""
-    checkpoint = torch.load(path, map_location="cpu", weights_only=False)   # our own file, so this is safe
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)   # numbers and text only, never code
     cfg = checkpoint["config"]
     model = create_model(cfg, pretrained=False)
     model.load_state_dict(checkpoint["model_state"])
