@@ -13,46 +13,77 @@ The classes were revised from three (no symbol / unknown / triangle) to these fo
 
 It is "Step 2" of a two-step idea: Step 1 finds a mark, Step 2 (this CNN) names it. In the phone demo app, the user's aiming box stands in for Step 1. How we got here (what we tried before this model, and why): [`docs/approach.md`](docs/approach.md). The full project brief is in [`CLAUDE.md`](CLAUDE.md).
 
-## Results so far (Lesson 36 checkpoint)
+## Results (current model)
+
+The model now handles real objects, cluttered scenes and real traffic signs, not only clean drawings. These are validation scores with the 0.6 confidence threshold (below), from the run `20261202-101416_stage_a_signs_v2`.
 
 | Measure | Result |
 |---|---|
-| Validation accuracy (public drawings, 10,340 images) | **99.43%** |
-| Validation reward | **99.62%** of the best possible |
-| Learning curve: accuracy with 10% / 25% / 50% / 100% of the training data | 95.8% / 98.6% / 99.3% / 99.3% |
-| Speed on the Pixel 9 Pro XL (live camera, offline) | about **18 ms** per frame |
+| Validation accuracy (12,034 images: drawings, real-object photos, traffic signs) | **98.9%** |
+| Validation reward | **99.3%** of the best possible |
+| Drawings on cluttered real photos (`val_busy`, 2,000 images) | **99.2%** |
+| Real triangle traffic signs (165 photos of signs never seen in training) | **99.4%** |
+| Speed on the Pixel 9 Pro XL (live camera, offline) | about **10–20 ms** per frame |
 
 <p>
-<img src="results/lesson36/confusion_matrix_val.png" alt="Confusion matrix on validation images" width="420">
-<img src="results/lesson36/phone_demo_triangle.jpg" alt="Phone app reading a hand-drawn triangle as TRIANGLE 90%" width="200">
-<img src="results/lesson36/phone_demo_bottle_unknown.jpg" alt="Phone app answering UNKNOWN for a round bottle bottom" width="200">
+<img src="results/latest/confusion_matrix_val.png" alt="Confusion matrix of the current model on validation images" width="420">
 </p>
 
-Left to right: the confusion matrix on validation images; the phone app reading a hand-drawn triangle; and a current weakness. A real round object (a bottle bottom held in a hand) comes out as **unknown**, because training so far used only drawings and silhouettes. These numbers are on public drawings. The honest **test** score comes from our own photos, which we're collecting next (Stage B). More plots: [`results/lesson36/`](results/lesson36/).
+**These are still validation scores on public data.** The honest **test** score comes from our own photos, which we're collecting next (Stage B). Current plots: [`results/latest/`](results/latest/).
+
+### What changed since the Lesson 36 checkpoint
+
+At the checkpoint the model had only seen clean drawings, so on the phone it failed as soon as anything else was in the box. Two rounds of training fixed the biggest gaps:
+
+1. **Clutter and real objects** ([`docs/clutter_training.md`](docs/clutter_training.md)): real photos from Google Open Images (balls, plates, phones, TVs, plants, hands), and 60% of the drawings pasted onto real photos, often on a "notecard" with its edges in view.
+2. **Real-world triangles** ([`docs/traffic_signs.md`](docs/traffic_signs.md)): photos of German traffic signs. Warning and yield signs are triangles, round signs are ellipses, the "priority road" diamond is a quadrilateral.
+
+| Check | Checkpoint model | Current model |
+|---|---|---|
+| Drawings on cluttered real photos (`val_busy`) | 65.3% | **99.2%** |
+| Real round objects (Open Images balls, plates, coins...) | 39% | **95%** |
+| Real 4-sided objects (Open Images phones, TVs, frames...) | 26% | **88%** |
+| Real triangle traffic signs | not trained on (47% after the clutter round) | **99.4%** |
+| Clean drawings | 99.4% | 99.5% |
+| Phone: a round bottle bottom | unknown | **ellipse** |
+
+The phone app also gained a **collect mode** for building our own dataset (see the phone section below).
+
+### Phone demo: an off-the-shelf detector vs our CNN
+
+A general object detector (YOLO) finds the keyboard and mouse, but has no "triangle" category: it never sees the triangle drawn on the card, and calls the notepad a "book". Our CNN names the drawn shape, and the outline of real objects.
+
+<img src="results/phone_demo/slide_yolo_vs_cnn.jpg" alt="YOLO misses the drawn triangle; our CNN names it" width="820">
+
+<img src="results/phone_demo/slide_cnn_real_world.jpg" alt="Our CNN on a bottle bottom, a monitor, a triangle on a cluttered desk and a watch" width="820">
+
+Every screenshot, including two mistakes (two shapes in one box), is described in [`results/phone_demo/`](results/phone_demo/).
 
 ### Training charts
 
 The same charts TensorBoard shows live during training (`tensorboard --logdir runs`), saved as pictures.
 
-**Reward convergence.** The average reward per validation image after each epoch (one full pass over the training images), scored with our reward rubric. The dashed line is the best possible score. The dotted line marks where the whole network starts learning ("finetune"); before that, only the new final layer learns. It climbs quickly, then levels off just under the maximum.
+**Reward convergence** (current model). The average reward per validation image after each epoch (one full pass over the training images), scored with our reward rubric. The dashed line is the best possible score. The dotted line marks where the whole network starts learning ("finetune"); before that, only the new final layer learns. It climbs quickly, then levels off just under the maximum.
 
-<img src="results/lesson36/reward_convergence.png" alt="Reward convergence graph" width="620">
+<img src="results/latest/reward_convergence.png" alt="Reward convergence graph" width="620">
 
-**Loss and accuracy, training vs validation.** Loss measures how wrong the guesses are (lower is better). The training and validation lines stay close together, so the model is learning general shapes rather than memorizing its training images ("overfitting"). Validation scores slightly higher than training because training images are deliberately distorted (below), which makes them harder.
+**Loss and accuracy, training vs validation** (current model). Loss measures how wrong the guesses are (lower is better). The training and validation lines stay close together, so the model is learning general shapes rather than memorizing its training images ("overfitting"). Validation scores slightly higher than training because training images are deliberately distorted and pasted onto busy backgrounds (below), which makes them harder.
 
-<img src="results/lesson36/training_curves.png" alt="Loss and accuracy per epoch" width="820">
+<img src="results/latest/training_curves.png" alt="Loss and accuracy per epoch" width="820">
 
-**Learning curve.** Accuracy and reward when training on 10%, 25%, 50% and 100% of the training images. Every size clears the 90% target; past 50%, more drawings of the same kind barely help.
+**Learning curve** (checkpoint model, drawings only). Accuracy and reward when training on 10%, 25%, 50% and 100% of the training images. Every size clears the 90% target; past 50%, more drawings of the same kind barely help. This is why the next gains came from *new kinds* of images (clutter, real objects, signs) rather than more drawings.
 
 <img src="results/lesson36/learning_curve_val.png" alt="Learning curve" width="620">
 
-**What the model sees.** One real training batch. Each image is randomly rotated, tilted, blurred, given noise, made thicker or thinner, or partly covered by colored blocks ("augmentation"), so the model copes with messy real photos.
+**What the model sees** (checkpoint model). One real training batch. Each image is randomly rotated, tilted, blurred, given noise, made thicker or thinner, or partly covered by colored blocks ("augmentation"), so the model copes with messy real photos. The current model also pastes most drawings onto real photos.
 
 <img src="results/lesson36/what_the_model_sees.jpg" alt="A training batch after augmentation" width="820">
 
-**Most confident mistakes.** The validation images the model got wrong while being most sure of itself. Many are bad labels in the public data rather than real model failures: a single line labeled "quadrilateral," a scribbled word labeled "ellipse." Most of the rest come out as "unknown," the safe kind of mistake.
+**Most confident mistakes** (checkpoint model). The validation images the model got wrong while being most sure of itself. Many are bad labels in the public data rather than real model failures: a single line labeled "quadrilateral," a scribbled word labeled "ellipse." Most of the rest come out as "unknown," the safe kind of mistake. The current model's worst mistakes are mostly real photos whose outline is unclear (food on a plate, a framed picture on a table). That gallery isn't included here because some of those public photos show people.
 
 <img src="results/lesson36/error_gallery_val.jpg" alt="Most confident mistakes on validation images" width="820">
+
+The checkpoint's full results are kept in [`results/lesson36/`](results/lesson36/).
 
 ## Setup
 
@@ -176,7 +207,7 @@ The commands in the rest of this README are the same in PowerShell; use `\` inst
 pytest
 ```
 
-`tests/test_reward.py` proves the reward math matches the submitted rubric; `tests/test_config.py` checks the settings files; `tests/test_download_public.py` checks the download script without using the internet.
+57 tests, about 40 seconds. For example: `tests/test_reward.py` proves the reward math matches the submitted rubric; `tests/test_prepare_data.py` checks that no drawer lands in two splits and that public data never reaches the test set; `tests/test_training.py` runs a tiny training on the CPU and checks the busy backgrounds. None of them need the internet or a GPU.
 
 ## Download the public datasets
 
@@ -184,7 +215,7 @@ pytest
 python scripts/download_public.py
 ```
 
-This downloads about 320 MB into `data/raw_public/` (which git ignores) and takes about a minute:
+This downloads about 4 GB into `data/raw_public/` (which git ignores). Most of it is the Open Images photos, which take the longest; everything else takes a few minutes:
 
 | Folder | Dataset | What |
 |---|---|---|
@@ -227,7 +258,7 @@ python scripts/download_public.py --sources kaggle
 python scripts/prepare_data.py
 ```
 
-This sorts every downloaded image (and our own photos, once there are some in `data/raw_own/`) into `data/processed/{train,val,test}/<class>/` (one folder per output above) as 224×224 RGB images, and writes `data/processed/manifest.csv`. It takes about a minute on our training computer and about 1 GB of disk.
+This sorts every downloaded image (and our own photos, once there are some in `data/raw_own/`) into `data/processed/{train,val,test}/<class>/` (one folder per output above) as 224×224 RGB images, and writes `data/processed/manifest.csv`. It makes about 82,000 images, takes under a minute on our training computer (`--workers 40`), and uses about 2 GB of disk. It also saves the background photos used for busy backgrounds, and builds `val_busy/`, a fixed set of 2,000 drawings on cluttered photos for checking how well the model ignores clutter.
 
 - Our photos are split **by drawer** (70/15/15), so one person's drawings never appear in two splits.
 - Public data only goes into train/val. **Test = our own photos only.**
@@ -414,7 +445,7 @@ All results in this repo were produced on the lab's tower PC:
 | RAM | 256 GB |
 | Software | Ubuntu Linux, Python 3.12 (via `uv`), PyTorch 2.15 with CUDA |
 
-On it, one full Stage A training run takes about 17 minutes on one GPU, the learning curve about 30 minutes using both GPUs, and the model classifies an image in a few milliseconds.
+On it, one full Stage A training run takes about 25 minutes on one GPU, the learning curve about 30 minutes using both GPUs, and the model classifies an image in a few milliseconds.
 
 None of this is required: a laptop with any NVIDIA GPU trains the model in under an hour, and `predict.py` runs on any CPU.
 
@@ -424,33 +455,44 @@ None of this is required: a laptop with any NVIDIA GPU trains the model in under
 configs/            settings files (YAML)
 data/               datasets: NOT in git except README.md and SOURCES.md
 src/symbolcnn/      project code: config, reward, utils, imageprep, datasets, models, metrics, plots
-docs/               approach write-up, progress summary, scope revision draft
+docs/               approach, Lesson 36 progress summary, scope revision, clutter and traffic-sign write-ups
 scripts/            command-line tools: check_env, download_public, prepare_data, train, evaluate,
-                    learning_curve, predict, export_tflite
+                    learning_curve, predict, export_tflite, import_collected
 android/            the phone demo app (Kotlin, CameraX, LiteRT)
 tests/              pytest unit tests
-results/            small final plots/tables for the presentation
+results/            plots for the presentation: lesson36/ (checkpoint), clutter/, latest/ (current
+                    model), phone_demo/ (phone screenshots)
 runs/               one folder per training run: NOT in git
 ```
 
-## Progress (Lesson 36 checkpoint)
+## Progress
+
+### Lesson 36 checkpoint (done)
 
 The written progress summary is in [`docs/progress_lesson36.md`](docs/progress_lesson36.md); its plots are in `results/lesson36/`.
 
-
-- [x] Repo structure, README, requirements
-- [x] Environment verified on the training computer (see [Hardware used for training](#hardware-used-for-training))
+- [x] Repo structure, README, requirements; environment verified on the training computer
 - [x] `reward.py` with passing unit tests
-- [x] `download_public.py` (HDS, Quick, Draw!, Hugging Face; Kaggle once a token is added)
-- [x] `prepare_data.py` (drawer-based split, manifest, 224×224 images)
-- [x] Kaggle datasets downloaded, mapped and licenses verified in `data/SOURCES.md` (both CC0)
-- [ ] At least 100 own photos per class, with metadata
-- [x] `train.py` written and tested on CPU
-- [x] `train.py` Stage A full run on the GPU (4 classes)
-- [x] `evaluate.py`
-- [x] `learning_curve.py` (10/25/50/100%)
-- [x] `predict.py` demo
+- [x] `download_public.py` and `prepare_data.py` (drawer-based split, manifest, 224×224 images); licenses in `data/SOURCES.md`
+- [x] `train.py` Stage A on the GPU (4 classes), `evaluate.py`, `learning_curve.py` (10/25/50/100%)
+- [x] `predict.py` terminal demo
 - [x] Phone demo: `export_tflite.py` and the Android app (`android/`), live on the Pixel 9 Pro XL
+
+### Since the checkpoint
+
+- [x] Clutter: busy backgrounds and the `val_busy` check set ([`docs/clutter_training.md`](docs/clutter_training.md))
+- [x] Real-object photos from Open Images
+- [x] Real-world triangles from traffic signs ([`docs/traffic_signs.md`](docs/traffic_signs.md))
+- [x] Collect mode in the phone app, and `import_collected.py`
+- [x] Phone demo screenshots: YOLO vs our CNN ([`results/phone_demo/`](results/phone_demo/))
+
+### Still to do (Lesson 41 final)
+
+- [ ] Our own photos: at least 300 per class from at least 5 different people (the only test set)
+- [ ] Never-seen-shapes test set (hearts, the letter "A", lightning bolts)
+- [ ] Stage B fine-tune on our photos, with a before/after comparison
+- [ ] Test-set score (target: 90% accuracy), confidence threshold chosen from precision-recall curves
+- [ ] Final plots, error gallery and a write-up of what failures mean for an operator
 
 ## Data credits
 
