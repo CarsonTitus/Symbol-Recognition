@@ -25,7 +25,7 @@ always shows the model signs it has never seen.
 | Traffic-sign round signs (225) | 98.2% | 100% |
 | Traffic-sign diamonds (30) | 86.7% | 100% |
 | Open Images ellipse / quadrilateral / unknown | 93.6% / 88.1% / 97.8% | 95.3% / 88.1% / 96.5% |
-| Drawings (all four classes, 10,340) | 99.3% | 99.4% |
+| Drawings (all four classes, 10,340) | 99.3% | 99.5% |
 | Cluttered drawings (`val_busy`, 2,000) | 99.3% | 99.4% |
 | **All validation** | 98.2% | **99.0%** |
 
