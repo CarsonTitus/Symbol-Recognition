@@ -193,6 +193,7 @@ This downloads about 320 MB into `data/raw_public/` (which git ignores) and take
 | `hf_geometric_shapes/` | Hugging Face `0-ma/geometric-shapes` | synthetic images; the "text only, no shape" ones become blank-background examples of `unknown_symbol` |
 | `kaggle/` | two Kaggle datasets | needs a Kaggle API token (below); skipped without one |
 | `open_images/` | Google Open Images | about 11,000 real photos (3.4 GB): object crops (balls, phones, plants...) and busy backgrounds for the drawings |
+| `gtsrb/` | German Traffic Sign Recognition Benchmark | about 39,000 real sign photos (225 MB); about 2,800 are used: triangle warning and yield signs, round signs (ellipse), diamond signs (quadrilateral) |
 
 Running it again skips anything already downloaded. Use `--force` to download again, and `--sources hds quickdraw` to choose specific datasets. Which datasets and categories are used, and which of our classes each maps to, is set under `public_data:` in `configs/default.yaml`.
 
@@ -458,4 +459,5 @@ The written progress summary is in [`docs/progress_lesson36.md`](docs/progress_l
 - Geometric Shapes Dataset (`0-ma/geometric-shapes`), MIT license.
 - Geometric Shapes Mathematics (Kaggle, Moch. Galang Rivaldo) and Four Shapes (Kaggle, smeschke), both CC0 1.0.
 - Open Images (Google): annotations CC BY 4.0; photos by their Flickr authors, CC BY 2.0 (credits in `data/raw_public/open_images/attribution.csv`).
+- GTSRB traffic signs: Stallkamp, Schlipsing, Salmen and Igel, "The German Traffic Sign Recognition Benchmark: A multi-class classification competition," IJCNN 2011.
 - Other dataset licenses: see [`data/SOURCES.md`](data/SOURCES.md).

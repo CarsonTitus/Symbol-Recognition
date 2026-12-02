@@ -2,7 +2,7 @@
 download_public.py - download the public shape datasets into data/raw_public/.
 
 What this does:
-    Downloads four kinds of public data listed in configs/default.yaml (public_data):
+    Downloads the public datasets listed in configs/default.yaml (public_data):
       hds        Hand-Drawn Shapes: about 27,000 drawings by 37 people     (git clone, ~270 MB)
       quickdraw  Google Quick, Draw!: the first 3000 doodles of 12 shape
                  categories (only the part of each file we need, ~2 MB each)
@@ -13,6 +13,8 @@ What this does:
       open_images  Google Open Images: real photos of objects (balls, plates,
                  books, windows, plants, hands...) and of everyday scenes,
                  for real-object examples and busy backgrounds        (~2-3 GB)
+      gtsrb      German traffic-sign photos: real triangles (warning and
+                 yield signs), round signs and diamond signs              (~225 MB)
     Each dataset goes in its own folder with a _download_info.json file
     recording when it was downloaded, from where, and its license.
 
@@ -336,6 +338,28 @@ def download_open_images(cfg: dict, raw_public: Path) -> str:
     return f"{len(needed) - len(errors)} photos ({len(errors)} failed)"
 
 
+def download_gtsrb(cfg: dict, raw_public: Path) -> str:
+    """GTSRB traffic-sign photos: one ~225 MB Parquet file (a table holding every image's PNG bytes,
+    its sign class and size). The images stay inside it; prepare_data.py reads them from there."""
+    settings = cfg["public_data"]["gtsrb"]
+    folder = raw_public / "gtsrb"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "train.parquet"
+    base = f"https://huggingface.co/datasets/{settings['hf_dataset']}/resolve/main"
+    if not target.exists():
+        print("  downloading the GTSRB training images (~225 MB)")
+        target.write_bytes(http_get_bytes(f"{base}/{settings['parquet_file']}"))
+    # Train.csv lists the same images in the same order, with their file names. The names hold
+    # the track number (Train/<class>/<class>_<track>_<frame>.png), which the Parquet file lacks.
+    if not (folder / "Train.csv").exists():
+        (folder / "Train.csv").write_bytes(http_get_bytes(f"{base}/Train.csv"))
+    write_info(folder, {"source": f"GTSRB, German Traffic Sign Recognition Benchmark (Hugging Face copy {settings['hf_dataset']})",
+                        "license": "free to use; the authors ask for a citation of Stallkamp et al., IJCNN 2011 "
+                                   "(the Hugging Face copy is tagged GPL-3.0)",
+                        "file": target.name})
+    return f"{target.stat().st_size / 1e6:.0f} MB"
+
+
 # --------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------
@@ -344,14 +368,15 @@ DOWNLOADERS = {
     "quickdraw": ("quickdraw", download_quickdraw),
     "hf": ("hf_geometric_shapes", download_hf),
     "open_images": ("open_images", download_open_images),
+    "gtsrb": ("gtsrb", download_gtsrb),
 }
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Download the public shape datasets into data/raw_public/.")
     parser.add_argument("--config", default=str(REPO_ROOT / "configs" / "default.yaml"))
-    parser.add_argument("--sources", nargs="+", default=["hds", "quickdraw", "hf", "kaggle", "open_images"],
-                        choices=["hds", "quickdraw", "hf", "kaggle", "open_images"])
+    parser.add_argument("--sources", nargs="+", default=["hds", "quickdraw", "hf", "kaggle", "open_images", "gtsrb"],
+                        choices=["hds", "quickdraw", "hf", "kaggle", "open_images", "gtsrb"])
     parser.add_argument("--force", action="store_true", help="delete and re-download even if already present")
     args = parser.parse_args()
 

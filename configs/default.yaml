@@ -191,6 +191,67 @@ public_data:
       Footwear: unknown_symbol
       Bottle: unknown_symbol
       Car: unknown_symbol
+  gtsrb:                      # German Traffic Sign Recognition Benchmark (GTSRB): REAL PHOTOS of signs.
+    # Added 2026-12-02: the first real-world TRIANGLES (warning and yield signs), plus round
+    # signs (ellipse) and the diamond "priority road" sign (quadrilateral).
+    # Terms: the authors' page asks users to cite Stallkamp et al., IJCNN 2011 (data/SOURCES.md);
+    # it names no formal license. Downloaded from the Hugging Face copy bazyl/GTSRB, because the
+    # authors' download server refused connections on 2026-12-02.
+    # Each physical sign was filmed as a "track" of ~30 nearly identical video frames, so:
+    #   - only frames_per_track frames are kept per track (the largest, i.e. the closest ones),
+    #   - every frame of a track goes into the same split (like one person's drawings).
+    hf_dataset: bazyl/GTSRB
+    parquet_file: data/train-00000-of-00001-dc762c064c221993.parquet
+    min_side: 40              # skip tiny images (some are 15x15 pixels)
+    frames_per_track: 3
+    per_class_cap: 1500       # most images per OUR class
+    class_map:                # GTSRB class number -> our class. Not listed = not used.
+      # Round signs -> ellipse
+      0: ellipse              # speed limit 20
+      1: ellipse              # speed limit 30
+      2: ellipse              # speed limit 50
+      3: ellipse              # speed limit 60
+      4: ellipse              # speed limit 70
+      5: ellipse              # speed limit 80
+      6: ellipse              # end of speed limit 80
+      7: ellipse              # speed limit 100
+      8: ellipse              # speed limit 120
+      9: ellipse              # no passing
+      10: ellipse             # no passing for trucks
+      15: ellipse             # no vehicles
+      16: ellipse             # no trucks
+      17: ellipse             # no entry
+      32: ellipse             # end of all limits
+      33: ellipse             # turn right ahead (blue circle)
+      34: ellipse             # turn left ahead
+      35: ellipse             # ahead only
+      36: ellipse             # straight or right
+      37: ellipse             # straight or left
+      38: ellipse             # keep right
+      39: ellipse             # keep left
+      40: ellipse             # roundabout
+      41: ellipse             # end of no passing
+      42: ellipse             # end of no passing for trucks
+      # Triangle signs -> triangle
+      11: triangle            # right of way at next crossing
+      13: triangle            # yield (upside-down triangle)
+      18: triangle            # general caution
+      19: triangle            # curve left
+      20: triangle            # curve right
+      21: triangle            # double curve
+      22: triangle            # bumpy road
+      23: triangle            # slippery road
+      24: triangle            # road narrows
+      25: triangle            # road work
+      26: triangle            # traffic signals
+      27: triangle            # pedestrians
+      28: triangle            # children crossing
+      29: triangle            # bicycles crossing
+      30: triangle            # ice / snow
+      31: triangle            # wild animals
+      # Diamond -> quadrilateral
+      12: quadrilateral       # priority road (yellow diamond)
+      # Left out: 14 stop (octagon; outline is close to an ellipse, like octagons elsewhere)
 
 model:
   name: mobilenetv3_large_100 # timm model name (phone-sized CNN, ~5.5M parameters)

@@ -180,6 +180,38 @@ def collect_open_images(cfg: dict, raw_public: Path) -> list[Item]:
     return items
 
 
+def collect_gtsrb(cfg: dict, raw_public: Path) -> list[Item]:
+    """Real traffic-sign photos from GTSRB (downloaded by download_public.py).
+
+    Each physical sign was filmed as a "track" of ~30 nearly identical video frames. To avoid
+    30 copies of one sign, only the frames_per_track largest frames (the closest, sharpest ones)
+    of each track are kept, and drawer_id is the track, so all of a track lands in one split.
+    Images are already cropped around the sign with a small border, so they are used whole.
+    """
+    settings = cfg["public_data"].get("gtsrb")
+    folder = raw_public / "gtsrb"
+    if not settings or not (folder / "train.parquet").exists():
+        return []
+    import pyarrow.parquet as pq   # reads Parquet files (a table format); comes with pandas/datasets
+
+    table = pd.read_csv(folder / "Train.csv")
+    images = pq.read_table(folder / "train.parquet", columns=["Path", "ClassId"]).to_pydict()
+    if images["ClassId"] != table["ClassId"].tolist():
+        raise ValueError("GTSRB Train.csv and train.parquet are not in the same order")
+    table["png"] = [cell["bytes"] for cell in images["Path"]]
+    table["label"] = table["ClassId"].map({int(k): v for k, v in settings["class_map"].items()})
+    table["track"] = table["Path"].str.split("/").str[-1].str[:11]        # "00020_00000"
+    table["side"] = table[["Width", "Height"]].min(axis=1)
+    table = table[table["label"].notna() & (table["side"] >= settings["min_side"])]
+
+    # The largest few frames of each track, then at most per_class_cap per class (random tracks).
+    table = table.sort_values("side", ascending=False).groupby("track").head(settings["frames_per_track"])
+    table = table.sample(frac=1.0, random_state=cfg["seed"]).groupby("label").head(settings["per_class_cap"])
+    return [Item("gtsrb", f"sign_{row.ClassId}", row.label, f"gtsrb:{row.track}",
+                 f"gtsrb:{row.Path}", "bytes", row.png)
+            for row in table.sort_values("Path").itertuples()]
+
+
 def background_split(image_id: str, val_share: float) -> str:
     """Train or val for one background photo, decided by its id (the same answer every run).
 
@@ -403,10 +435,12 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
     hds = collect_hds(cfg, raw_public)
     other_public = collect_quickdraw(cfg, raw_public) + collect_hf(cfg, raw_public) + collect_kaggle(cfg, raw_public)
     photos = collect_open_images(cfg, raw_public)    # grouped by photo, so split like drawers
+    signs = collect_gtsrb(cfg, raw_public)           # grouped by track (one physical sign)
     own, novel, problems = collect_own(cfg, raw_own)
     if limit:
         hds, other_public = limit_per_class(hds, limit, seed), limit_per_class(other_public, limit, seed)
         photos = limit_per_class(photos, limit, seed)
+        signs = limit_per_class(signs, limit, seed)
         own, novel = limit_per_class(own, limit, seed), limit_per_class(novel, limit, seed)
 
     # Step 2: split
@@ -414,6 +448,11 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
     split_by_drawer(hds, public_shares, seed)
     split_randomly(other_public, prep["public_val_share"], seed)
     split_by_drawer([i for i in photos if not i.split], public_shares, seed)   # backgrounds come pre-split
+    # Signs: split each shape on its own. Split together, the 3-frame tracks (bigger than most other
+    # groups) all went to train first, leaving no triangle signs to check on. A track is one sign,
+    # so it has one label, and no track can end up in two splits.
+    for label in sorted({i.label for i in signs}):
+        split_by_drawer([i for i in signs if i.label == label], public_shares, seed)
     split_by_drawer(own, prep["own_split_shares"], seed)
     if own and len({i.drawer_id for i in own}) < 3:
         problems.append("fewer than 3 drawers in our own photos: train/val/test can't all get a "
@@ -421,7 +460,7 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
 
     # Step 3: convert and save
     clear_output_folder(processed)
-    all_items = hds + other_public + photos + own + novel
+    all_items = hds + other_public + photos + signs + own + novel
     rows, tasks = [], []
     for number, item in enumerate(all_items):
         relative = Path(item.split) / item.label / f"{item.source.replace('.', '_')}_{number:06d}.png"
