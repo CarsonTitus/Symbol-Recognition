@@ -284,10 +284,11 @@ python scripts/download_public.py --sources kaggle
 python scripts/prepare_data.py
 ```
 
-This sorts every downloaded image (and our own photos, once there are some in `data/raw_own/`) into `data/processed/{train,val,test}/<class>/` (one folder per output above) as 224×224 RGB images, and writes `data/processed/manifest.csv`. It makes about 82,000 images, takes under a minute on our training computer (`--workers 40`), and uses about 2 GB of disk. It also saves the background photos used for busy backgrounds, and builds `val_busy/`, a fixed set of 2,000 drawings on cluttered photos for checking how well the model ignores clutter.
+This sorts every downloaded image (and our own photos, once there are some in `data/raw_own/`) into `data/processed/{train,val,test}/<class>/` (one folder per output above) as 224×224 RGB images, and writes `data/processed/manifest.csv`. It makes about 84,000 images, takes about a minute on our training computer (`--workers 40`), and uses about 2 GB of disk. It also saves the background photos used for busy backgrounds, and builds `val_busy/` and `test_busy/`, fixed sets of 2,000 drawings each on cluttered photos for checking how well the model ignores clutter.
 
-- Our photos are split **by drawer** (70/15/15), so one person's drawings never appear in two splits.
-- Public data only goes into train/val. **Test = our own photos only.**
+- Public data is split **70% train / 15% validation / 15% test** (about 56,000 / 12,000 / 12,000 images). Groups stay together: all drawings by one person, all crops of one photo, all frames of one traffic sign. So no near-copy of a test image is ever trained on.
+- **The test slice is locked away.** Training never sees it, and validation (not test) picks the best epoch. It is scored once, at the end.
+- **Our own phone photos are a separate test-only set, `test_own/`**, never trained on: a new camera and new people.
 - Photos marked `novel_shape` in `metadata.csv` go only to `test_novel_shapes/`.
 - It rebuilds `data/processed/` from scratch each time, and the same seed gives the same split.
 - `--limit-per-class 200` makes a small version for quick trial runs.
@@ -350,7 +351,9 @@ python scripts/evaluate.py --run runs/<run folder> --split val --device cuda:0
 
 This prints the accuracy, the confusion matrix, the average reward and precision/recall/F1 per class, both without and with the confidence threshold. It saves everything (confusion matrix PNG/CSV, per-class table, every prediction, an error gallery of the worst mistakes) in `runs/<run>/eval/<split>/`, plus the reward convergence graph and training curves in `runs/<run>/eval/`.
 
-- `--split test`: the honest score, on our own photos only. It stays empty until we add photos, so use `--split val` until then.
+- `--split test`: the honest final score, on the locked-away public test slice (about 12,000 images).
+- `--split test_busy`: test drawings on cluttered test photos.
+- `--split test_own`: our own phone photos (a new camera and new people).
 - `--split test_novel_shapes`: shapes never seen in training. It reports how many were (correctly) called `unknown_symbol`.
 
 ## Learning curve (different dataset sizes)

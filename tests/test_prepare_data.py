@@ -138,11 +138,14 @@ def test_prepare_end_to_end(fake_data):
     drawers = manifest[(manifest.drawer_id != "") & (manifest.split != "test_novel_shapes")]
     assert (drawers.groupby("drawer_id").split.nunique() == 1).all()
 
-    # Test = our own photos only; novel shapes only in their own folder
-    assert set(manifest[manifest.split == "test"].source) == {"own"}
+    # Public data fills train / val / test; our photos are a test-only set (test_own);
+    # novel shapes only in their own folder
+    assert set(manifest[manifest.source != "own"].split) <= {"train", "val", "test"}
+    assert "own" not in set(manifest[manifest.split == "test"].source)
+    own = manifest[(manifest.source == "own") & (manifest.split != "test_novel_shapes")]
+    assert set(own.split) == {"test_own"}
     novel = manifest[manifest.split == "test_novel_shapes"]
     assert len(novel) == 2 and set(novel.label) == {"unknown_symbol"}
-    assert set(manifest[manifest.source != "own"].split) <= {"train", "val"}
 
     # Files exist in <split>/<label>/ and are 224x224 RGB
     for row in manifest.itertuples():
@@ -156,13 +159,18 @@ def test_prepare_end_to_end(fake_data):
     assert np.asarray(Image.open(quickdraw_file)).min() == 255
 
 
-def test_drawers_separated_in_own_photos(fake_data):
-    raw_public, raw_own, processed = fake_data
-    cfg = load_config(REPO_ROOT / "configs" / "default.yaml")
-    manifest, _ = prepare_data.prepare(cfg, raw_public, raw_own, processed, workers=1)
-    own = manifest[(manifest.source == "own") & (manifest.split != "test_novel_shapes")]
-    assert (own.groupby("drawer_id").split.nunique() == 1).all()
-    assert set(own.split) == {"train", "val", "test"}
+def test_split_randomly_gives_about_the_configured_shares():
+    items = [prepare_data.Item("quickdraw", "circle", "ellipse", "", str(n), "array", None) for n in range(10_000)]
+    prepare_data.split_randomly(items, {"train": 0.70, "val": 0.15, "test": 0.15}, seed=0)
+    counts = {s: sum(i.split == s for i in items) for s in ("train", "val", "test")}
+    assert abs(counts["train"] - 7000) < 300 and abs(counts["val"] - 1500) < 200 and abs(counts["test"] - 1500) < 200
+
+
+def test_background_split_is_repeatable_and_uses_all_three_splits():
+    shares = {"train": 0.70, "val": 0.15, "test": 0.15}
+    splits = [prepare_data.background_split(f"photo{n}", shares) for n in range(2000)]
+    assert splits == [prepare_data.background_split(f"photo{n}", shares) for n in range(2000)]
+    assert set(splits) == {"train", "val", "test"}
 
 
 def test_bad_metadata_is_reported(fake_data):

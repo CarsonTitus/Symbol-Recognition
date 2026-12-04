@@ -8,13 +8,17 @@ What this does:
        and gives each one of OUR labels using the class_map settings in
        configs/default.yaml. Source classes with no mapping are skipped.
     2. Splits them into train / val / test (CLAUDE.md §5c):
-         - our photos are split BY DRAWER (70/15/15): all photos by one
-           person go into one split, so the test score can't be inflated by
-           the model memorising someone's handwriting;
-         - Hand-Drawn Shapes is also split by drawer (train/val only);
-         - other public data is split randomly (train/val only);
-         - public data NEVER goes in test: test = our own photos only.
-       Photos whose metadata class is "novel_shape" go to test_novel_shapes/.
+         - public data is split 70/15/15 into train / val / test. Groups stay
+           together (all drawings by one HDS drawer, all crops of one photo,
+           all frames of one traffic sign), so a near-copy of a test image is
+           never trained on. The test slice is locked away: training never
+           sees it, and validation (not test) picks the best epoch;
+         - our own phone photos all go to test_own/: a separate test on a new
+           camera and new people, never trained on;
+         - photos whose metadata class is "novel_shape" go to test_novel_shapes/, and
+           photos whose notes say "overlapping shapes" go to test_own_overlap/.
+       Cluttered copies: val_busy/ and test_busy/ paste val / test drawings onto
+       val / test background photos.
     3. Converts every image to 224x224 RGB (pad to square, never stretch;
        Quick, Draw! inverted to dark lines on a light background) and saves
        it as data/processed/<split>/<label>/<source>_<number>.png.
@@ -55,6 +59,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
 NOVEL_CLASS = "novel_shape"            # metadata class for never-trained-on shapes (CLAUDE.md §5c)
 NOVEL_FOLDER = "novel_shapes"          # data/raw_own/novel_shapes/
+OVERLAP_NOTE = "overlapping shapes"    # metadata notes tag: two shapes of similar size in one photo
 MANIFEST = "manifest.csv"
 MARKER = ".made_by_prepare_data"       # proves data/processed was made by this script
 METADATA_COLUMNS = ["filename", "class", "drawer_id", "pen", "surface",
@@ -176,7 +181,7 @@ def collect_open_images(cfg: dict, raw_public: Path) -> list[Item]:
         x, y = rng.uniform(0, 1 - side), rng.uniform(0, 1 - side)
         items.append(Item("open_images", "background", "unknown_symbol", f"oi:{image_id}",
                           f"open_images:{image_id}", "crop", (images / f"{image_id}.jpg", (x, y, x + side, y + side), 0.0),
-                          split=background_split(image_id, cfg["prepare"]["public_val_share"])))
+                          split=background_split(image_id, cfg["prepare"]["public_split_shares"])))
     return items
 
 
@@ -212,15 +217,19 @@ def collect_gtsrb(cfg: dict, raw_public: Path) -> list[Item]:
             for row in table.sort_values("Path").itertuples()]
 
 
-def background_split(image_id: str, val_share: float) -> str:
-    """Train or val for one background photo, decided by its id (the same answer every run).
+def background_split(image_id: str, shares: dict[str, float]) -> str:
+    """Train, val or test for one background photo, decided by its id (the same answer every run).
 
     Used both for the unknown_symbol background crops and for the busy-background folder,
-    so a photo is never a background in training AND in validation.
+    so a photo is only ever a background in one split.
     """
     import hashlib
-    number = int(hashlib.md5(image_id.encode()).hexdigest(), 16) % 1000
-    return "val" if number < val_share * 1000 else "train"
+    number = int(hashlib.md5(image_id.encode()).hexdigest(), 16) % 1000 / 1000   # 0.000-0.999
+    if number < shares["val"]:
+        return "val"
+    if number < shares["val"] + shares["test"]:
+        return "test"
+    return "train"
 
 
 def save_backgrounds(cfg: dict, raw_public: Path, processed: Path, workers: int) -> int:
@@ -231,12 +240,12 @@ def save_backgrounds(cfg: dict, raw_public: Path, processed: Path, workers: int)
     folder = raw_public / "open_images"
     if not (folder / "backgrounds.csv").exists():
         return 0
-    val_share = cfg["prepare"]["public_val_share"]
+    shares = cfg["prepare"]["public_split_shares"]
     tasks = []
     for image_id in pd.read_csv(folder / "backgrounds.csv")["image_id"]:
         source = folder / "images" / f"{image_id}.jpg"
         if source.exists():
-            target = processed / "backgrounds" / background_split(image_id, val_share) / f"{image_id}.jpg"
+            target = processed / "backgrounds" / background_split(image_id, shares) / f"{image_id}.jpg"
             target.parent.mkdir(parents=True, exist_ok=True)
             tasks.append((source, target))
     with ProcessPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -251,15 +260,16 @@ def _shrink_background(task: tuple) -> None:
     image.resize((round(image.width * scale), round(image.height * scale)), Image.LANCZOS).save(target, quality=90)
 
 
-def make_busy_val(manifest: pd.DataFrame, processed: Path, per_class: int, seed: int) -> pd.DataFrame:
-    """A fixed "cluttered validation" set: validation DRAWINGS pasted onto VALIDATION background photos.
+def make_busy(manifest: pd.DataFrame, processed: Path, split: str, per_class: int, seed: int) -> pd.DataFrame:
+    """A fixed cluttered set: DRAWINGS from `split` pasted onto background photos from the same split.
 
-    Saved in processed/val_busy/<class>/. The model never trains on these drawings or these
-    backgrounds, so this measures how well it ignores clutter. Same seed = same pictures.
+    Saved in processed/<split>_busy/<class>/ (val_busy, test_busy). The model never trains on
+    these drawings or these backgrounds, so this measures how well it ignores clutter.
+    Same seed = same pictures.
     """
     from symbolcnn.busy import BusyBackground, is_drawn
-    files = sorted((processed / "backgrounds" / "val").glob("*.jpg"))
-    drawn = manifest[(manifest["split"] == "val") & manifest["source"].map(is_drawn)]
+    files = sorted((processed / "backgrounds" / split).glob("*.jpg"))
+    drawn = manifest[(manifest["split"] == split) & manifest["source"].map(is_drawn)]
     if not files or drawn.empty:
         return pd.DataFrame(columns=manifest.columns)
     chosen = drawn.groupby("label").sample(n=per_class, random_state=seed, replace=False) \
@@ -267,10 +277,10 @@ def make_busy_val(manifest: pd.DataFrame, processed: Path, per_class: int, seed:
     busy, rng, rows = BusyBackground(files), np.random.default_rng(seed), []
     for row in chosen.itertuples():
         image = np.asarray(Image.open(processed / row.file).convert("RGB"))
-        relative = Path("val_busy") / row.label / Path(row.file).name
+        relative = Path(f"{split}_busy") / row.label / Path(row.file).name
         (processed / relative.parent).mkdir(parents=True, exist_ok=True)
         Image.fromarray(busy(image, rng)).save(processed / relative)
-        rows.append({"split": "val_busy", "label": row.label, "file": relative.as_posix(), "source": row.source,
+        rows.append({"split": f"{split}_busy", "label": row.label, "file": relative.as_posix(), "source": row.source,
                      "source_class": row.source_class, "drawer_id": row.drawer_id, "original": row.file})
     return pd.DataFrame(rows, columns=manifest.columns)
 
@@ -323,6 +333,10 @@ def collect_own(cfg: dict, raw_own: Path) -> tuple[list[Item], list[Item], list[
                 item.label, item.split = "unknown_symbol", "test_novel_shapes"   # should be called unknown
                 novel.append(item)
             else:
+                # Two overlapping shapes of similar size have no clear "main" outline, so they are
+                # scored on their own (a stress test) instead of inside the normal own-photo test.
+                if OVERLAP_NOTE in (row.get("notes") or "").lower():
+                    item.split = "test_own_overlap"
                 items.append(item)
     return items, novel, problems
 
@@ -368,10 +382,13 @@ def split_by_drawer(items: list[Item], shares: dict[str, float], seed: int) -> N
         item.split = assignment[item.drawer_id]
 
 
-def split_randomly(items: list[Item], val_share: float, seed: int) -> None:
+def split_randomly(items: list[Item], shares: dict[str, float], seed: int) -> None:
+    """For sources with no groups (Quick Draw, Kaggle, HF): each image gets a split at random."""
     rng = random.Random(seed)
     for item in items:
-        item.split = "val" if rng.random() < val_share else "train"
+        number = rng.random()
+        item.split = "val" if number < shares["val"] else \
+                     "test" if number < shares["val"] + shares["test"] else "train"
 
 
 def limit_per_class(items: list[Item], limit: int, seed: int) -> list[Item]:
@@ -444,19 +461,17 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
         own, novel = limit_per_class(own, limit, seed), limit_per_class(novel, limit, seed)
 
     # Step 2: split
-    public_shares = {"train": 1 - prep["public_val_share"], "val": prep["public_val_share"]}
+    public_shares = prep["public_split_shares"]
     split_by_drawer(hds, public_shares, seed)
-    split_randomly(other_public, prep["public_val_share"], seed)
+    split_randomly(other_public, public_shares, seed)
     split_by_drawer([i for i in photos if not i.split], public_shares, seed)   # backgrounds come pre-split
     # Signs: split each shape on its own. Split together, the 3-frame tracks (bigger than most other
     # groups) all went to train first, leaving no triangle signs to check on. A track is one sign,
     # so it has one label, and no track can end up in two splits.
     for label in sorted({i.label for i in signs}):
         split_by_drawer([i for i in signs if i.label == label], public_shares, seed)
-    split_by_drawer(own, prep["own_split_shares"], seed)
-    if own and len({i.drawer_id for i in own}) < 3:
-        problems.append("fewer than 3 drawers in our own photos: train/val/test can't all get a "
-                        "different person, so the test score would not be honest. Add more drawers.")
+    for item in own:                                  # our photos: a test-only set
+        item.split = item.split or prep["own_photos_split"]
 
     # Step 3: convert and save
     clear_output_folder(processed)
@@ -484,8 +499,8 @@ def prepare(cfg: dict, raw_public: Path, raw_own: Path, processed: Path,
     # Step 4: manifest (rows whose image failed are left out)
     manifest = pd.DataFrame([row for row, error in zip(rows, errors) if error is None],
                             columns=["split", "label", "file", "source", "source_class", "drawer_id", "original"])
-    busy_val = make_busy_val(manifest, processed, prep.get("busy_val_per_class", 500), seed)
-    manifest = pd.concat([manifest, busy_val], ignore_index=True)
+    busy = [make_busy(manifest, processed, split, prep["busy_per_class"], seed) for split in ("val", "test")]
+    manifest = pd.concat([manifest, *busy], ignore_index=True)
     manifest.to_csv(processed / MANIFEST, index=False)
     problems += [f"could not process {e}" for e in errors if e is not None]
     return manifest, problems
@@ -497,9 +512,9 @@ def print_summary(manifest: pd.DataFrame, classes: list[str]) -> None:
     print(table.to_string())
     print("\nImages per source:")
     print(pd.crosstab(manifest["source"], manifest["split"]).to_string())
-    if "test" not in set(manifest["split"]):
-        print("\nNOTE: no test images yet. The test set is our own photos only "
-              "(data/raw_own + metadata.csv, see data/README.md).")
+    if "test_own" not in set(manifest["split"]):
+        print("\nNOTE: no own phone photos yet (test_own). Add them to data/raw_own + metadata.csv "
+              "(see data/README.md and scripts/import_collected.py).")
 
 
 def main() -> int:
