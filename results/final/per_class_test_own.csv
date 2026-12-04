@@ -1,0 +1,5 @@
+class,images,precision,recall,f1
+unknown_symbol,10,1.0,1.0,1.0
+triangle,5,1.0,1.0,1.0
+quadrilateral,10,1.0,1.0,1.0
+ellipse,4,1.0,1.0,1.0

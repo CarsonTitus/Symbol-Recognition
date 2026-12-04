@@ -21,7 +21,9 @@ data/
     manifest.csv       one row per image: split, label, file, source, drawer, original location
     train/<class>/     one folder per class: unknown_symbol, triangle, quadrilateral, ellipse
     val/<class>/
-    test/<class>/      our own photos ONLY
+    test/<class>/      locked-away 15% of the public data (never trained on)
+    test_busy/<class>/ test drawings pasted onto test background photos
+    test_own/<class>/  our own phone photos ONLY (a test-only set)
     test_novel_shapes/unknown_symbol/              shapes never used in training
 ```
 

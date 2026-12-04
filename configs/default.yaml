@@ -52,12 +52,16 @@ image:
 
 # How scripts/prepare_data.py splits images (CLAUDE.md §5c).
 prepare:
-  # Our own photos are split BY DRAWER: every photo by one person lands in one split only.
-  own_split_shares: {train: 0.70, val: 0.15, test: 0.15}
-  # Public data is never used for testing (test = our own photos only).
-  public_val_share: 0.15      # 85% train / 15% validation
+  # Public data: 70% train / 15% validation / 15% test, split by group (one drawer, one photo,
+  # one sign track) so near-duplicates never land on both sides. The test slice is locked away:
+  # training never sees it, and validation (not test) picks the best epoch.
+  public_split_shares: {train: 0.70, val: 0.15, test: 0.15}
+  # TEAM DECISION (2026-12-04): our own phone photos are a TEST-ONLY set (test_own), never
+  # trained on. With only 2-3 people drawing, a split by drawer would leave one person as the
+  # whole test set; as a separate test they show how the model does on a new camera and new people.
+  own_photos_split: test_own
   workers: 8                  # parallel processes for resizing images (tower: up to ~40)
-  busy_val_per_class: 500     # cluttered validation set (val_busy): drawings per class on real photos
+  busy_per_class: 500         # cluttered sets (val_busy, test_busy): drawings per class pasted on real photos
 
 # Public datasets (CLAUDE.md §5a). scripts/download_public.py downloads them into
 # paths.raw_public; scripts/prepare_data.py uses each class_map to sort their

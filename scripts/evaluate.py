@@ -4,8 +4,11 @@ evaluate.py - measure how good a trained model is (CLAUDE.md §8, Lesson 36 and 
 What this does:
     1. Loads a trained model from a run folder (runs/<timestamp>_<name>/best.pt).
     2. Runs it on one split of data/processed, with NO random changes to the images:
-           test               our own photos (the honest final score)
-           val                validation images (use this until we have our own photos)
+           test               locked-away public test slice (the honest final score)
+           test_busy          test drawings pasted onto test background photos (clutter)
+           test_own           our own phone photos (new camera, new people; never trained on)
+           test_own_overlap   our photos with two overlapping shapes (stress test)
+           val                validation images (checked every epoch; picks the best epoch)
            val_busy           validation drawings pasted onto real photos (how well it ignores clutter)
            test_novel_shapes  shapes never seen in training (should be called unknown_symbol)
     3. Scores the answers two ways:
@@ -55,7 +58,7 @@ from symbolcnn.reward import (apply_confidence_threshold, average_reward, max_po
 from symbolcnn.utils import pick_device
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SPLITS = ["test", "val", "val_busy", "test_novel_shapes"]
+SPLITS = ["test", "test_busy", "test_own", "test_own_overlap", "val", "val_busy", "test_novel_shapes"]
 
 
 # --------------------------------------------------------------------------

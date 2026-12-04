@@ -161,7 +161,7 @@ Kaggle downloads need a free Kaggle account and an API token: Kaggle → Setting
 
 ### 5b. Our own photos (most important data)
 
-Public data teaches "shapes in general." Our own Pixel photos teach "shapes on notecards in the real world." **The final test set must be our own photos only.**
+Public data teaches "shapes in general." Our own Pixel photos teach "shapes on notecards in the real world." Our photos are a separate real-camera test (`test_own/`); the main 90% score comes from the locked-away public test slice (§5c, revised 2026-12-04).
 
 **Capture plan (target ≥ 300 photos per class; more is better):**
 
@@ -184,7 +184,7 @@ Public data teaches "shapes in general." Our own Pixel photos teach "shapes on n
 
 - **Train ~70% / validation ~15% / test ~15%.** Training data is what the model learns from. Validation data is checked during training to pick the best version. Test data is locked away and used once at the end for the honest score.
 - **Split our own photos by drawer**, never randomly. All photos from one person's cards go in only one split. Otherwise the model can memorize a person's handwriting or a specific card, and the score looks better than it really is.
-- **Public datasets are training/validation only.** Test = our own photos.
+- **Revised 2026-12-04 (team decision):** public data is split 70/15/15 into train / val / test by group, and the 15% `test/` slice is the main 90% score. Our own photos are a separate test-only set, `test_own/`, never trained on (only 2–3 drawers, too few to split by drawer; Stage B dropped).
 - **Held-out shapes test:** pick 2–3 shapes that never appear anywhere in training (e.g. hand-drawn hearts, lightning bolts, letter "A"). Put them only in a special test set, `test_novel_shapes/`. A good model should call these `unknown_symbol`, **not** `triangle`. This is a great tactical-implications slide: it shows whether the system raises false alarms on things it has never seen.
 
 ### 5d. Preparing images
@@ -198,7 +198,8 @@ Public data teaches "shapes in general." Our own Pixel photos teach "shapes on n
 data/processed/
   train/{unknown_symbol,triangle,quadrilateral,ellipse}/
   val/{unknown_symbol,triangle,quadrilateral,ellipse}/
-  test/{unknown_symbol,triangle,quadrilateral,ellipse}/   # own photos only
+  test/{unknown_symbol,triangle,quadrilateral,ellipse}/   # locked-away 15% of public data
+  test_own/{...}/                                    # own photos only (test-only)
   test_novel_shapes/unknown_symbol/                  # never-seen shapes
 ```
 
